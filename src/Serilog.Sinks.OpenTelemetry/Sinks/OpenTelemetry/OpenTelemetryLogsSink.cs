@@ -14,6 +14,7 @@
 
 using OpenTelemetry.Proto.Collector.Logs.V1;
 using OpenTelemetry.Proto.Logs.V1;
+using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 using Serilog.Sinks.OpenTelemetry.ProtocolHelpers;
@@ -26,16 +27,19 @@ class OpenTelemetryLogsSink : IBatchedLogEventSink, ILogEventSink
     readonly ResourceLogs _resourceLogsTemplate;
     readonly IExporter _exporter;
     readonly IncludedData _includedData;
+    readonly ILogger? _failureLogger;
 
     public OpenTelemetryLogsSink(
         IExporter exporter,
         IFormatProvider? formatProvider,
         IReadOnlyDictionary<string, object> resourceAttributes,
-        IncludedData includedData)
+        IncludedData includedData,
+        ILogger? failureLogger)
     {
         _exporter = exporter;
         _formatProvider = formatProvider;
         _includedData = includedData;
+        _failureLogger = failureLogger;
 
         if ((includedData & IncludedData.SpecRequiredResourceAttributes) == IncludedData.SpecRequiredResourceAttributes)
         {
@@ -49,7 +53,7 @@ class OpenTelemetryLogsSink : IBatchedLogEventSink, ILogEventSink
     /// Transforms and sends the given batch of LogEvent objects
     /// to an OTLP endpoint.
     /// </summary>
-    public Task EmitBatchAsync(IReadOnlyCollection<LogEvent> batch)
+    public async Task EmitBatchAsync(IReadOnlyCollection<LogEvent> batch)
     {
         var resourceLogs = _resourceLogsTemplate.Clone();
 
@@ -85,7 +89,15 @@ class OpenTelemetryLogsSink : IBatchedLogEventSink, ILogEventSink
 
         var logsRequest = new ExportLogsServiceRequest();
         logsRequest.ResourceLogs.Add(resourceLogs);
-        return _exporter.ExportAsync(logsRequest);
+        try
+        {
+            await _exporter.ExportAsync(logsRequest).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ExportFailureHandler.Handle(batch, ex, _failureLogger, "log");
+            throw;
+        }
     }
 
     /// <summary>
@@ -101,7 +113,15 @@ class OpenTelemetryLogsSink : IBatchedLogEventSink, ILogEventSink
         resourceLogs.ScopeLogs.Add(scopeLogs);
         var request = new ExportLogsServiceRequest();
         request.ResourceLogs.Add(resourceLogs);
-        _exporter.Export(request);
+        try
+        {
+            _exporter.Export(request);
+        }
+        catch (Exception ex)
+        {
+            ExportFailureHandler.Handle(logEvent, ex, _failureLogger, "log");
+            throw;
+        }
     }
 
     /// <summary>

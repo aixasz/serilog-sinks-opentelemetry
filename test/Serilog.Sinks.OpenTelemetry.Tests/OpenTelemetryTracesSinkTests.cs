@@ -1,5 +1,6 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using OpenTelemetry.Proto.Collector.Trace.V1;
+using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.OpenTelemetry.ProtocolHelpers;
 using Serilog.Sinks.OpenTelemetry.Tests.Support;
@@ -72,10 +73,31 @@ public class OpenTelemetryTracesSinkTests
         Assert.Single(resourceSpans.ScopeSpans.Single(r => r.Scope == null).Spans);
     }
 
+    [Fact]
+    public async Task FailedSpanBatchesAreForwardedToFallbackLogger()
+    {
+        var events = CollectingSink.Collect(log => ForSpan(log).Information("Hello, world!"));
+        var fallback = new CollectingSink();
+        var fallbackLogger = new LoggerConfiguration()
+            .WriteTo.Sink(fallback)
+            .CreateLogger();
+        var sink = new OpenTelemetryTracesSink(
+            exporter: new ThrowingExporter(new InvalidOperationException("boom")),
+            resourceAttributes: new Dictionary<string, object>(),
+            includedData: OpenTelemetrySinkOptions.DefaultIncludedData,
+            failureLogger: fallbackLogger);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sink.EmitBatchAsync(events));
+
+        var forwarded = Assert.Single(fallback.Emitted);
+        var failureFlag = Assert.IsType<ScalarValue>(forwarded.Properties["OpenTelemetryExportFailed"]);
+        Assert.Equal(true, failureFlag.Value);
+    }
+
     static async Task<ExportTraceServiceRequest> ExportAsync(IReadOnlyCollection<LogEvent> events)
     {
         var exporter = new CollectingExporter();
-        var sink = new OpenTelemetryTracesSink(exporter, new Dictionary<string, object>(), OpenTelemetrySinkOptions.DefaultIncludedData);
+        var sink = new OpenTelemetryTracesSink(exporter, new Dictionary<string, object>(), OpenTelemetrySinkOptions.DefaultIncludedData, null);
         await sink.EmitBatchAsync(events);
         return Assert.Single(exporter.ExportTraceServiceRequests);
     }

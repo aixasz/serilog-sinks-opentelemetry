@@ -1,4 +1,5 @@
-﻿using OpenTelemetry.Proto.Collector.Logs.V1;
+using OpenTelemetry.Proto.Collector.Logs.V1;
+using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.OpenTelemetry.Tests.Support;
 using Xunit;
@@ -47,10 +48,58 @@ public class OpenTelemetryLogsSinkTests
         Assert.Single(resourceLogs.ScopeLogs.Single(r => r.Scope == null).LogRecords);
     }
 
+    [Fact]
+    public async Task FailedBatchesAreForwardedToFallbackLogger()
+    {
+        var events = CollectingSink.Collect(log => log.Information("Hello, world!"));
+        var fallback = new CollectingSink();
+        var fallbackLogger = new LoggerConfiguration()
+            .WriteTo.Sink(fallback)
+            .CreateLogger();
+        var sink = new OpenTelemetryLogsSink(
+            exporter: new ThrowingExporter(new InvalidOperationException("boom")),
+            formatProvider: null,
+            resourceAttributes: new Dictionary<string, object>(),
+            includedData: OpenTelemetrySinkOptions.DefaultIncludedData,
+            failureLogger: fallbackLogger);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => sink.EmitBatchAsync(events));
+
+        var forwarded = Assert.Single(fallback.Emitted);
+        var failureFlag = Assert.IsType<ScalarValue>(forwarded.Properties["OpenTelemetryExportFailed"]);
+        Assert.Equal(true, failureFlag.Value);
+        var reason = Assert.IsType<ScalarValue>(forwarded.Properties["OpenTelemetryExportFailureReason"]);
+        Assert.Contains("boom", Assert.IsType<string>(reason.Value));
+    }
+
+    [Fact]
+    public void FailedAuditEventsAreForwardedToFallbackLogger()
+    {
+        var logEvent = CollectingSink.CollectSingle(log => log.Information("Hello, world!"));
+        var fallback = new CollectingSink();
+        var fallbackLogger = new LoggerConfiguration()
+            .WriteTo.Sink(fallback)
+            .CreateLogger();
+        var sink = new OpenTelemetryLogsSink(
+            exporter: new ThrowingExporter(new InvalidOperationException("boom")),
+            formatProvider: null,
+            resourceAttributes: new Dictionary<string, object>(),
+            includedData: OpenTelemetrySinkOptions.DefaultIncludedData,
+            failureLogger: fallbackLogger);
+
+        Assert.Throws<InvalidOperationException>(() => sink.Emit(logEvent));
+
+        var forwarded = Assert.Single(fallback.Emitted);
+        var failureFlag = Assert.IsType<ScalarValue>(forwarded.Properties["OpenTelemetryExportFailed"]);
+        Assert.Equal(true, failureFlag.Value);
+        var reason = Assert.IsType<ScalarValue>(forwarded.Properties["OpenTelemetryExportFailureReason"]);
+        Assert.Contains("boom", Assert.IsType<string>(reason.Value));
+    }
+
     static async Task<ExportLogsServiceRequest> ExportAsync(IReadOnlyCollection<LogEvent> events)
     {
         var exporter = new CollectingExporter();
-        var sink = new OpenTelemetryLogsSink(exporter, null, new Dictionary<string, object>(), OpenTelemetrySinkOptions.DefaultIncludedData);
+        var sink = new OpenTelemetryLogsSink(exporter, null, new Dictionary<string, object>(), OpenTelemetrySinkOptions.DefaultIncludedData, null);
         await sink.EmitBatchAsync(events);
         return Assert.Single(exporter.ExportLogsServiceRequests);
     }

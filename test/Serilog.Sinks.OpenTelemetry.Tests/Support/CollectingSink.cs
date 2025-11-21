@@ -9,6 +9,8 @@ class CollectingSink: ILogEventSink
 {
     readonly List<LogEvent> _emitted = new();
 
+    public IReadOnlyList<LogEvent> Emitted => _emitted;
+
     public void Emit(LogEvent logEvent)
     {
         _emitted.Add(logEvent);

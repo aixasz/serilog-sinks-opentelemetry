@@ -40,4 +40,14 @@ static class Constants
     /// kind should be assumed to be internal.
     /// </summary>
     public const string SpanKindPropertyName = "SpanKind";
+
+    /// <summary>
+    /// Indicates that an event could not be exported via OpenTelemetry and was forwarded to the configured fallback sink.
+    /// </summary>
+    public const string ExportFailedPropertyName = "OpenTelemetryExportFailed";
+
+    /// <summary>
+    /// Contains the exception information captured when the event failed to export via OpenTelemetry.
+    /// </summary>
+    public const string ExportFailureReasonPropertyName = "OpenTelemetryExportFailureReason";
 }

@@ -103,7 +103,8 @@ public static class OpenTelemetryLoggerConfigurationExtensions
                 exporter: exporter,
                 formatProvider: options.FormatProvider,
                 resourceAttributes: new Dictionary<string, object>(options.ResourceAttributes),
-                includedData: options.IncludedData);
+                includedData: options.IncludedData,
+                failureLogger: options.FailureLogger);
 
             logsSink = LoggerSinkConfiguration.CreateSink(wt => wt.Sink(openTelemetryLogsSink, options.BatchingOptions));
         }
@@ -113,7 +114,8 @@ public static class OpenTelemetryLoggerConfigurationExtensions
             var openTelemetryTracesSink = new OpenTelemetryTracesSink(
                 exporter: exporter,
                 resourceAttributes: new Dictionary<string, object>(options.ResourceAttributes),
-                includedData: options.IncludedData);
+                includedData: options.IncludedData,
+                failureLogger: options.FailureLogger);
 
             tracesSink = LoggerSinkConfiguration.CreateSink(wt => wt.Sink(openTelemetryTracesSink, options.BatchingOptions));
         }
@@ -210,7 +212,8 @@ public static class OpenTelemetryLoggerConfigurationExtensions
                 exporter: exporter,
                 formatProvider: options.FormatProvider,
                 resourceAttributes: new Dictionary<string, object>(options.ResourceAttributes),
-                includedData: options.IncludedData);
+                includedData: options.IncludedData,
+                failureLogger: options.FailureLogger);
         }
 
         if (options.TracesEndpoint != null)
@@ -218,7 +221,8 @@ public static class OpenTelemetryLoggerConfigurationExtensions
             tracesSink = new OpenTelemetryTracesSink(
                 exporter: exporter,
                 resourceAttributes: new Dictionary<string, object>(options.ResourceAttributes),
-                includedData: options.IncludedData);
+                includedData: options.IncludedData,
+                failureLogger: options.FailureLogger);
         }
 
         var sink = new OpenTelemetrySink(exporter, logsSink, tracesSink);

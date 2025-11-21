@@ -13,6 +13,7 @@
 // limitations under the License.
 
 using System.Diagnostics;
+using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 // ReSharper disable UnusedAutoPropertyAccessor.Global
@@ -170,4 +171,10 @@ public class OpenTelemetrySinkOptions
     /// <remarks>This callback accepts a <c langword="bool"/> in order to match the signature of the OpenTelemetry SDK method
     /// that is typically assigned to it. The sink always provides the callback with the value <c langword="true" />.</remarks>
     public Func<bool, IDisposable>? OnBeginSuppressInstrumentation { get; set; }
+
+    /// <summary>
+    /// Optional logger used to write events when they cannot be exported to OpenTelemetry. This can be used to capture
+    /// failed exports to another destination such as the console or a local file.
+    /// </summary>
+    public ILogger? FailureLogger { get; set; }
 }

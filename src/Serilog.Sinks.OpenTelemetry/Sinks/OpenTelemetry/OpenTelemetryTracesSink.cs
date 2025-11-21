@@ -14,6 +14,7 @@
 
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Trace.V1;
+using Serilog;
 using Serilog.Core;
 using Serilog.Events;
 using Serilog.Sinks.OpenTelemetry.ProtocolHelpers;
@@ -25,14 +26,17 @@ class OpenTelemetryTracesSink : IBatchedLogEventSink, ILogEventSink
     readonly ResourceSpans _resourceSpansTemplate;
     readonly IExporter _exporter;
     readonly IncludedData _includedData;
+    readonly ILogger? _failureLogger;
 
     public OpenTelemetryTracesSink(
         IExporter exporter,
         IReadOnlyDictionary<string, object> resourceAttributes,
-        IncludedData includedData)
+        IncludedData includedData,
+        ILogger? failureLogger)
     {
         _exporter = exporter;
         _includedData = includedData;
+        _failureLogger = failureLogger;
 
         if ((includedData & IncludedData.SpecRequiredResourceAttributes) == IncludedData.SpecRequiredResourceAttributes)
         {
@@ -46,7 +50,7 @@ class OpenTelemetryTracesSink : IBatchedLogEventSink, ILogEventSink
     /// Transforms and sends the given batch of LogEvent objects
     /// to an OTLP endpoint.
     /// </summary>
-    public Task EmitBatchAsync(IReadOnlyCollection<LogEvent> batch)
+    public async Task EmitBatchAsync(IReadOnlyCollection<LogEvent> batch)
     {
         var resourceSpans = _resourceSpansTemplate.Clone();
         var traceAnonymousScope = (ScopeSpans?)null;
@@ -81,7 +85,15 @@ class OpenTelemetryTracesSink : IBatchedLogEventSink, ILogEventSink
 
         var spansRequest = new ExportTraceServiceRequest();
         spansRequest.ResourceSpans.Add(resourceSpans);
-        return _exporter.ExportAsync(spansRequest);
+        try
+        {
+            await _exporter.ExportAsync(spansRequest).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ExportFailureHandler.Handle(batch, ex, _failureLogger, "span");
+            throw;
+        }
     }
 
     /// <summary>
@@ -97,7 +109,15 @@ class OpenTelemetryTracesSink : IBatchedLogEventSink, ILogEventSink
         resourceSpans.ScopeSpans.Add(scopeSpans);
         var request = new ExportTraceServiceRequest();
         request.ResourceSpans.Add(resourceSpans);
-        _exporter.Export(request);
+        try
+        {
+            _exporter.Export(request);
+        }
+        catch (Exception ex)
+        {
+            ExportFailureHandler.Handle(logEvent, ex, _failureLogger, "span");
+            throw;
+        }
     }
 
     /// <summary>
